@@ -50,8 +50,11 @@ public class EditorController {
 
     /**
      * ビューの各UIイベントへハンドラを接続し、起動直後の初期ドキュメント状態を設定する。
+     *
+     * @param initialFile コマンドライン引数で指定された起動時に開くファイル。
+     *                    指定がなければ {@code null} で、新規ドキュメントとして起動する
      */
-    public void initialize() {
+    public void initialize(File initialFile) {
         view.setOnFileNew(this::handleFileNew);
         view.setOnFileOpen(this::handleFileOpen);
         view.setOnFileSave(this::handleFileSave);
@@ -65,8 +68,58 @@ public class EditorController {
         view.addKeyTypedFilter(this::handleKeyTyped);
         view.setOnWindowCloseRequest(this::handleWindowClose);
 
-        // 起動直後は「新規作成」状態でタイトルとプレビューを初期化する
-        handleFileNew();
+        if (initialFile == null) {
+            // 引数なし起動では「新規作成」状態でタイトルとプレビューを初期化する
+            handleFileNew();
+        } else {
+            openInitialFile(initialFile);
+        }
+    }
+
+    /**
+     * 起動時に引数で指定されたファイルを開く。
+     * <p>
+     * 存在するファイルは読み込んで表示し、存在しないパスはそのパスに紐付いた
+     * 空のドキュメントとして開く（保存時にファイルが作成される）。
+     * ディレクトリが指定された場合はエラーとして扱い、新規ドキュメントで起動する。
+     * </p>
+     *
+     * @param file 起動時に開くファイル
+     */
+    private void openInitialFile(File file) {
+        if (file.isDirectory()) {
+            view.showErrorDialog("読み込みエラー", "フォルダは開けません: " + file.getPath());
+            handleFileNew();
+            return;
+        }
+        if (file.isFile()) {
+            loadFile(file);
+            return;
+        }
+        // 未作成ファイルは空のまま開き、保存先としてパスだけを保持する
+        view.clearEditorText();
+        currentFile = file;
+        isModified = false;
+        updateWindowTitle();
+        updatePreview();
+    }
+
+    /**
+     * 指定されたファイルの内容を読み込んでエディタへ反映する。
+     *
+     * @param file 読み込み対象の {@link File}
+     */
+    private void loadFile(File file) {
+        try {
+            String content = Files.readString(file.toPath());
+            view.setEditorText(content);
+            // setEditorText()の発火でリスナーがisModifiedをtrueにするため、読み込み直後に未変更状態へ確定させる
+            currentFile = file;
+            isModified = false;
+            updateWindowTitle();
+        } catch (IOException ex) {
+            view.showErrorDialog("読み込みエラー", "ファイルの読み込みに失敗しました: " + file.getPath());
+        }
     }
 
     /**
@@ -95,16 +148,7 @@ public class EditorController {
 
         File file = view.showOpenFileDialog();
         if (file != null) {
-            try {
-                String content = Files.readString(file.toPath());
-                view.setEditorText(content);
-                // setEditorText()の発火でリスナーがisModifiedをtrueにするため、読み込み直後に未変更状態へ確定させる
-                currentFile = file;
-                isModified = false;
-                updateWindowTitle();
-            } catch (IOException ex) {
-                view.showErrorDialog("読み込みエラー", "ファイルの読み込みに失敗しました。");
-            }
+            loadFile(file);
         }
     }
 
